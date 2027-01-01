@@ -13,6 +13,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g"
+
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -25,37 +30,64 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
+      - name: Cache Gradle & Android SDK
+        uses: actions/cache@v4
         with:
-          accept-android-sdk-licenses: true
-          packages: |
-            platform-tools
-            platforms;android-33
-            build-tools;33.0.2
-            ndk;26.3.11579264
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            /usr/local/lib/android/sdk/platforms
+            /usr/local/lib/android/sdk/build-tools
+            /usr/local/lib/android/sdk/ndk
+          key: b4s-lite-${{ runner.os }}-${{ hashFiles('**/*.gradle', 'gradle.properties', 'settings.gradle') }}
 
-      - name: Setup Gradle
-        uses: gradle/gradle-build-action@v3
-
-      - name: Inspect project & Build APK
+      - name: Ensure Android SDK & NDK licenses
         run: |
           set -e
-          echo "=== Checking tools/ & runtime/ ==="
-          ls -la tools runtime || true
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager tidak ditemukan di $ANDROID_HOME/cmdline-tools"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-33" \
+            "build-tools;33.0.2" \
+            "ndk;26.3.11579264"
 
+      - name: Inspect build files
+        run: |
+          echo "=== root ==="
+          ls -la
+          echo "=== build.gradle ==="
+          cat build.gradle || true
+          echo "=== settings.gradle ==="
+          cat settings.gradle || true
+          echo "=== app/build.gradle ==="
+          cat app/build.gradle || true
+
+      - name: Build APK
+        run: |
+          set -e
           if [ -f "./tools/build_apk.sh" ]; then
             chmod +x ./tools/build_apk.sh
             ./tools/build_apk.sh
             exit 0
           fi
 
-          if gradle tasks --all | grep -qE "assembleLiteRelease"; then
-            gradle assembleLiteRelease --no-daemon --stacktrace
-          elif gradle tasks --all | grep -qE "assembleRelease"; then
-            gradle assembleRelease --no-daemon --stacktrace
+          GRADLE_BIN=$(command -v gradle || true)
+          if [ -z "$GRADLE_BIN" ]; then
+            sudo apt-get update -y && sudo apt-get install -y gradle
+            GRADLE_BIN=$(command -v gradle)
+          fi
+
+          if "$GRADLE_BIN" tasks --all 2>/dev/null | grep -q "assembleLiteRelease"; then
+            "$GRADLE_BIN" assembleLiteRelease --no-daemon --stacktrace
+          elif "$GRADLE_BIN" tasks --all 2>/dev/null | grep -q "assembleRelease"; then
+            "$GRADLE_BIN" assembleRelease --no-daemon --stacktrace
           else
-            gradle assembleDebug --no-daemon --stacktrace
+            "$GRADLE_BIN" assembleDebug --no-daemon --stacktrace
           fi
 
       - name: Upload APK artifact
