@@ -16,6 +16,7 @@ jobs:
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      GRADLE_VERSION: "8.12.1"
       GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g"
 
     steps:
@@ -36,12 +37,24 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            /opt/gradle
             /usr/local/lib/android/sdk/platforms
             /usr/local/lib/android/sdk/build-tools
             /usr/local/lib/android/sdk/ndk
-          key: b4s-lite-${{ runner.os }}-${{ hashFiles('**/*.gradle', 'gradle.properties', 'settings.gradle') }}
+          key: b4s-lite-g8-${{ runner.os }}-${{ hashFiles('**/*.gradle', 'gradle.properties', 'settings.gradle') }}
 
-      - name: Ensure Android SDK & NDK licenses
+      - name: Install compatible Gradle (8.12.1)
+        run: |
+          set -e
+          if [ ! -x "/opt/gradle/gradle-${GRADLE_VERSION}/bin/gradle" ]; then
+            sudo mkdir -p /opt/gradle
+            curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
+            sudo unzip -oq /tmp/gradle.zip -d /opt/gradle
+            rm -f /tmp/gradle.zip
+          fi
+          echo "/opt/gradle/gradle-${GRADLE_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Ensure Android SDK & NDK packages
         run: |
           set -e
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
@@ -56,17 +69,6 @@ jobs:
             "build-tools;33.0.2" \
             "ndk;26.3.11579264"
 
-      - name: Inspect build files
-        run: |
-          echo "=== root ==="
-          ls -la
-          echo "=== build.gradle ==="
-          cat build.gradle || true
-          echo "=== settings.gradle ==="
-          cat settings.gradle || true
-          echo "=== app/build.gradle ==="
-          cat app/build.gradle || true
-
       - name: Build APK
         run: |
           set -e
@@ -76,12 +78,7 @@ jobs:
             exit 0
           fi
 
-          GRADLE_BIN=$(command -v gradle || true)
-          if [ -z "$GRADLE_BIN" ]; then
-            sudo apt-get update -y && sudo apt-get install -y gradle
-            GRADLE_BIN=$(command -v gradle)
-          fi
-
+          GRADLE_BIN="/opt/gradle/gradle-${GRADLE_VERSION}/bin/gradle"
           if "$GRADLE_BIN" tasks --all 2>/dev/null | grep -q "assembleLiteRelease"; then
             "$GRADLE_BIN" assembleLiteRelease --no-daemon --stacktrace
           elif "$GRADLE_BIN" tasks --all 2>/dev/null | grep -q "assembleRelease"; then
