@@ -31,27 +31,22 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Cache Gradle & Android SDK
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            /opt/gradle
-            /usr/local/lib/android/sdk/platforms
-            /usr/local/lib/android/sdk/build-tools
-            /usr/local/lib/android/sdk/ndk
-          key: b4s-lite-g8-${{ runner.os }}-${{ hashFiles('**/*.gradle', 'gradle.properties', 'settings.gradle') }}
+      - name: Print Gradle & AGP versions
+        run: |
+          echo "=== settings.gradle ==="
+          cat settings.gradle || true
+          echo "=== root build.gradle ==="
+          cat build.gradle || true
+          echo "=== app/build.gradle (top 40 lines) ==="
+          head -n 40 app/build.gradle || true
 
-      - name: Install compatible Gradle (8.12.1)
+      - name: Install Gradle 8.12.1
         run: |
           set -e
-          if [ ! -x "/opt/gradle/gradle-${GRADLE_VERSION}/bin/gradle" ]; then
-            sudo mkdir -p /opt/gradle
-            curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
-            sudo unzip -oq /tmp/gradle.zip -d /opt/gradle
-            rm -f /tmp/gradle.zip
-          fi
+          sudo mkdir -p /opt/gradle
+          curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
+          sudo unzip -oq /tmp/gradle.zip -d /opt/gradle
+          rm -f /tmp/gradle.zip
           echo "/opt/gradle/gradle-${GRADLE_VERSION}/bin" >> "$GITHUB_PATH"
 
       - name: Ensure Android SDK & NDK packages
@@ -71,20 +66,21 @@ jobs:
 
       - name: Build APK
         run: |
-          set -e
+          set -o pipefail
+          GRADLE_BIN="/opt/gradle/gradle-${GRADLE_VERSION}/bin/gradle"
+
           if [ -f "./tools/build_apk.sh" ]; then
             chmod +x ./tools/build_apk.sh
-            ./tools/build_apk.sh
-            exit 0
-          fi
-
-          GRADLE_BIN="/opt/gradle/gradle-${GRADLE_VERSION}/bin/gradle"
-          if "$GRADLE_BIN" tasks --all 2>/dev/null | grep -q "assembleLiteRelease"; then
-            "$GRADLE_BIN" assembleLiteRelease --no-daemon --stacktrace
-          elif "$GRADLE_BIN" tasks --all 2>/dev/null | grep -q "assembleRelease"; then
-            "$GRADLE_BIN" assembleRelease --no-daemon --stacktrace
+            ./tools/build_apk.sh 2>&1 | tee /tmp/build.log
           else
-            "$GRADLE_BIN" assembleDebug --no-daemon --stacktrace
+            "$GRADLE_BIN" :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
+          fi
+          EXIT_CODE=$?
+
+          if [ $EXIT_CODE -ne 0 ]; then
+            echo "=== ROOT CAUSES ==="
+            grep -E "FAILURE:|What went wrong:|Caused by:|Plugin .* was not found|Could not find" /tmp/build.log | head -n 40 || true
+            exit $EXIT_CODE
           fi
 
       - name: Upload APK artifact
