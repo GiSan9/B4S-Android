@@ -16,7 +16,7 @@ jobs:
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-      GRADLE_VERSION: "8.12.1"
+      GRADLE_VERSION: "8.13"
       GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g"
 
     steps:
@@ -31,22 +31,27 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Print Gradle & AGP versions
-        run: |
-          echo "=== settings.gradle ==="
-          cat settings.gradle || true
-          echo "=== root build.gradle ==="
-          cat build.gradle || true
-          echo "=== app/build.gradle (top 40 lines) ==="
-          head -n 40 app/build.gradle || true
+      - name: Cache Gradle & Android SDK
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            /opt/gradle
+            /usr/local/lib/android/sdk/platforms
+            /usr/local/lib/android/sdk/build-tools
+            /usr/local/lib/android/sdk/ndk
+          key: b4s-lite-g813-${{ runner.os }}-${{ hashFiles('**/*.gradle', 'gradle.properties', 'settings.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
 
-      - name: Install Gradle 8.12.1
+      - name: Install Gradle 8.13
         run: |
           set -e
-          sudo mkdir -p /opt/gradle
-          curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
-          sudo unzip -oq /tmp/gradle.zip -d /opt/gradle
-          rm -f /tmp/gradle.zip
+          if [ ! -x "/opt/gradle/gradle-${GRADLE_VERSION}/bin/gradle" ]; then
+            sudo mkdir -p /opt/gradle
+            curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip
+            sudo unzip -oq /tmp/gradle.zip -d /opt/gradle
+            rm -f /tmp/gradle.zip
+          fi
           echo "/opt/gradle/gradle-${GRADLE_VERSION}/bin" >> "$GITHUB_PATH"
 
       - name: Ensure Android SDK & NDK packages
